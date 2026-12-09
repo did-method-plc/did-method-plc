@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cborEncode } from '@atproto/common'
-import { Secp256k1Keypair } from '@atproto/crypto'
+import {
+  ML_DSA_65_JWT_ALG,
+  MlDsaKeypair,
+  Secp256k1Keypair,
+} from '@atproto/crypto'
 import * as plc from '@did-plc/lib'
 import { base58btc } from 'multiformats/bases/base58'
 import type { CloseFn } from './_util.js'
@@ -13,12 +17,8 @@ describe('ML-DSA rotation keys', () => {
   let url: string
   let client: plc.Client
 
-  const pq1 = plc.MlDsaKeypair.fromSeed(plc.ML_DSA_65_JWT_ALG, seed(1), {
-    deterministic: true,
-  })
-  const pq2 = plc.MlDsaKeypair.fromSeed(plc.ML_DSA_65_JWT_ALG, seed(2), {
-    deterministic: true,
-  })
+  const pq1 = new MlDsaKeypair(ML_DSA_65_JWT_ALG, seed(1), false)
+  const pq2 = new MlDsaKeypair(ML_DSA_65_JWT_ALG, seed(2), false)
   let k256: Secp256k1Keypair
 
   beforeAll(async () => {

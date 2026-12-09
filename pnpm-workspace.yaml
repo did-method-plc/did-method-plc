@@ -9,7 +9,8 @@ allowBuilds:
 
 overrides:
   # TEMPORARY: @atproto/crypto comes from the opt-in ML-DSA branch
-  # (bluesky-social/atproto#6150) so reviewers can follow the real code path.
+  # (bluesky-social/atproto#6150). packages/lib and packages/server use its
+  # ML-DSA plugins directly.
   # The PR head is fil-forge/atproto 3b65d2ce (branch hannahhoward/mldsa).
   # A git install of that commit has no dist/ (not committed, no prepare
   # script), so the pin is 02310888 on branch hannahhoward/mldsa-dist: the PR
