@@ -140,7 +140,9 @@ export function assertValidIncomingOp(
       // perform only minimal did:key syntax checking, with no restrictions on
       // key types
       const multikey = extractMultikey(key) // enforces did:key: prefix
-      extractPrefixedBytes(multikey) // enforces base58-btc encoding
+      // enforces base58-btc encoding; @atproto/crypto caps the length at 128
+      // characters by default, and the key length is already checked above
+      extractPrefixedBytes(multikey, MAX_DID_KEY_LENGTH)
     } catch (err) {
       throw new ServerError(
         400,
