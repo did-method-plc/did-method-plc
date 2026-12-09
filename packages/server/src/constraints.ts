@@ -1,7 +1,11 @@
 import { DAY, HOUR, cborEncode, check } from '@atproto/common'
 import * as plc from '@did-plc/lib'
 import { ServerError } from './error.js'
-import { extractPrefixedBytes, extractMultikey } from '@atproto/crypto'
+import {
+  extractPrefixedBytes,
+  extractMultikey,
+  parseDidKey,
+} from '@atproto/crypto'
 
 const MAX_OP_BYTES = 14000
 const MAX_AKA_ENTRIES = 10
@@ -72,8 +76,7 @@ export function assertValidIncomingOp(
   }
   for (const key of op.rotationKeys) {
     try {
-      // secp256k1, P-256, ML-DSA-44 or ML-DSA-65
-      plc.parseDidKey(key)
+      parseDidKey(key, { plugins: plc.ROTATION_KEY_PLUGINS })
     } catch (err) {
       throw new ServerError(
         400,

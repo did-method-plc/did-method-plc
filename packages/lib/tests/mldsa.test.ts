@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { cidForCbor } from '@atproto/common'
-import { Secp256k1Keypair } from '@atproto/crypto'
-import * as uint8arrays from 'uint8arrays'
-import * as operations from '../src/operations.js'
 import {
   ML_DSA_44_JWT_ALG,
   ML_DSA_65_JWT_ALG,
   MlDsaKeypair,
+  Secp256k1Keypair,
   parseDidKey,
   verifySignature,
-} from '../src/mldsa.js'
+} from '@atproto/crypto'
+import * as uint8arrays from 'uint8arrays'
+import * as operations from '../src/operations.js'
 import { InvalidSignatureError } from '../src/error.js'
 
 const seed = (n: number) => new Uint8Array(32).fill(n)
+
+const opts = { plugins: operations.ROTATION_KEY_PLUGINS }
 
 const sets = [
   { jwtAlg: ML_DSA_44_JWT_ALG, code: 0x1210, keyLen: 1312, sigLen: 2420 },
@@ -31,10 +33,8 @@ const didKeyFromBytes = (bytes: Uint8Array) =>
 describe.each(sets)(
   '$jwtAlg rotation keys',
   ({ jwtAlg, code, keyLen, sigLen }) => {
-    const key = MlDsaKeypair.fromSeed(jwtAlg, seed(1), { deterministic: true })
-    const other = MlDsaKeypair.fromSeed(jwtAlg, seed(2), {
-      deterministic: true,
-    })
+    const key = new MlDsaKeypair(jwtAlg, seed(1), false)
+    const other = new MlDsaKeypair(jwtAlg, seed(2), false)
 
     const create = () =>
       operations.createOp({
@@ -55,7 +55,7 @@ describe.each(sets)(
       expect(multikeyBytes(key.did())).toEqual(
         cat([varint, key.publicKeyBytes()]),
       )
-      const parsed = parseDidKey(key.did())
+      const parsed = parseDidKey(key.did(), opts)
       expect(parsed.jwtAlg).toBe(jwtAlg)
       expect(parsed.keyBytes).toEqual(key.publicKeyBytes())
       expect(parsed.keyBytes.length).toBe(keyLen)
@@ -80,13 +80,12 @@ describe.each(sets)(
       )
     })
 
-    it('signs hedged by default and the signature verifies', async () => {
-      const hedged = MlDsaKeypair.fromSeed(jwtAlg, seed(1), {
-        extraEntropy: () => new Uint8Array(32).fill(7),
-      })
+    it('derives the key from the seed and signs hedged', async () => {
+      const again = await MlDsaKeypair.import(jwtAlg, seed(1))
+      expect(again.did()).toBe(key.did())
       const msg = new Uint8Array([1, 2, 3])
-      const sig = await hedged.sign(msg)
-      expect(await verifySignature(key.did(), msg, sig)).toBe(true)
+      const sig = await again.sign(msg)
+      expect(await verifySignature(key.did(), msg, sig, opts)).toBe(true)
       expect(sig).not.toEqual(await key.sign(msg))
     })
 
@@ -111,48 +110,48 @@ describe.each(sets)(
 
     it('rejects a wrong-length public key', () => {
       const bytes = multikeyBytes(key.did())
-      expect(() => parseDidKey(didKeyFromBytes(bytes.slice(0, -1)))).toThrow()
-      expect(() => parseDidKey(didKeyFromBytes(cat([bytes, [0]])))).toThrow()
+      expect(() =>
+        parseDidKey(didKeyFromBytes(bytes.slice(0, -1)), opts),
+      ).toThrow()
+      expect(() =>
+        parseDidKey(didKeyFromBytes(cat([bytes, [0]])), opts),
+      ).toThrow()
     })
   },
 )
 
 describe('ML-DSA parameter sets', () => {
-  const k44 = MlDsaKeypair.fromSeed(ML_DSA_44_JWT_ALG, seed(3), {
-    deterministic: true,
-  })
-  const k65 = MlDsaKeypair.fromSeed(ML_DSA_65_JWT_ALG, seed(3), {
-    deterministic: true,
-  })
+  const k44 = new MlDsaKeypair(ML_DSA_44_JWT_ALG, seed(3), false)
+  const k65 = new MlDsaKeypair(ML_DSA_65_JWT_ALG, seed(3), false)
   const msg = new Uint8Array([4, 5, 6])
 
   it('rejects a signature from the other parameter set', async () => {
-    expect(await verifySignature(k65.did(), msg, await k44.sign(msg))).toBe(
-      false,
-    )
-    expect(await verifySignature(k44.did(), msg, await k65.sign(msg))).toBe(
-      false,
-    )
+    expect(
+      await verifySignature(k65.did(), msg, await k44.sign(msg), opts),
+    ).toBe(false)
+    expect(
+      await verifySignature(k44.did(), msg, await k65.sign(msg), opts),
+    ).toBe(false)
   })
 
   it('rejects a public key labelled with the other parameter set', () => {
     const relabel = (did: string, prefix: number[]) =>
       didKeyFromBytes(cat([prefix, multikeyBytes(did).slice(2)]))
-    expect(() => parseDidKey(relabel(k44.did(), [0x91, 0x24]))).toThrow()
-    expect(() => parseDidKey(relabel(k65.did(), [0x90, 0x24]))).toThrow()
+    expect(() => parseDidKey(relabel(k44.did(), [0x91, 0x24]), opts)).toThrow()
+    expect(() => parseDidKey(relabel(k65.did(), [0x90, 0x24]), opts)).toThrow()
   })
 
   it('rejects ML-DSA-87 keys', () => {
     // mldsa-87-pub (0x1212) with a 2592-byte key
     const did = didKeyFromBytes(cat([[0x92, 0x24], new Uint8Array(2592)]))
-    expect(() => parseDidKey(did)).toThrow()
+    expect(() => parseDidKey(did, opts)).toThrow('Unsupported key type')
   })
 
   it('still verifies secp256k1 rotation keys', async () => {
     const k256 = await Secp256k1Keypair.import(seed(5))
-    expect(await verifySignature(k256.did(), msg, await k256.sign(msg))).toBe(
-      true,
-    )
-    expect(parseDidKey(k256.did()).jwtAlg).toBe('ES256K')
+    expect(
+      await verifySignature(k256.did(), msg, await k256.sign(msg), opts),
+    ).toBe(true)
+    expect(parseDidKey(k256.did(), opts).jwtAlg).toBe('ES256K')
   })
 })

@@ -1,11 +1,17 @@
 import * as cbor from '@ipld/dag-cbor'
 import type { CID } from 'multiformats/cid'
 import * as uint8arrays from 'uint8arrays'
-import type { Keypair } from '@atproto/crypto'
-import { sha256 } from '@atproto/crypto'
+import type { DidKeyPlugin, Keypair } from '@atproto/crypto'
+import {
+  mlDsa44Plugin,
+  mlDsa65Plugin,
+  p256Plugin,
+  secp256k1Plugin,
+  sha256,
+  verifySignature,
+} from '@atproto/crypto'
 import { check, cidForCbor } from '@atproto/common'
 import * as t from './types.js'
-import { verifySignature } from './mldsa.js'
 import {
   GenesisHashError,
   ImproperOperationError,
@@ -291,6 +297,15 @@ export const assureValidCreationOp = async (
   return { did, verificationMethods, rotationKeys, alsoKnownAs, services }
 }
 
+// Rotation key types: P-256, secp256k1, ML-DSA-44 and ML-DSA-65. ML-DSA-87
+// is left out, so those keys fail with "Unsupported key type".
+export const ROTATION_KEY_PLUGINS: DidKeyPlugin[] = [
+  p256Plugin,
+  secp256k1Plugin,
+  mlDsa44Plugin,
+  mlDsa65Plugin,
+]
+
 export const assureValidSig = async (
   allowedDidKeys: string[],
   op: t.CompatibleOpOrTombstone,
@@ -302,7 +317,9 @@ export const assureValidSig = async (
   const sigBytes = uint8arrays.fromString(sig, 'base64url')
   const dataBytes = new Uint8Array(cbor.encode(opData))
   for (const didKey of allowedDidKeys) {
-    const isValid = await verifySignature(didKey, dataBytes, sigBytes)
+    const isValid = await verifySignature(didKey, dataBytes, sigBytes, {
+      plugins: ROTATION_KEY_PLUGINS,
+    })
     if (isValid) {
       return didKey
     }

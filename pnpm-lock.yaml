@@ -273,9 +273,6 @@ importers:
       '@ipld/dag-cbor':
         specifier: ^9.0.0
         version: 9.2.7
-      '@noble/post-quantum':
-        specifier: 0.7.1
-        version: 0.7.1
       multiformats:
         specifier: ^13.0.0
         version: 13.4.2

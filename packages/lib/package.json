@@ -38,7 +38,6 @@
     "@atproto/common": "0.8.1",
     "@atproto/crypto": "github:fil-forge/atproto#02310888972ef7b87d5d0bb125a0a34e1e326d03&path:packages/crypto",
     "@ipld/dag-cbor": "^9.0.0",
-    "@noble/post-quantum": "0.7.1",
     "multiformats": "^13.0.0",
     "uint8arrays": "^5.0.0",
     "zod": "^3.23.8"
