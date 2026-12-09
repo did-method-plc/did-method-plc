@@ -38,6 +38,7 @@
     "@atproto/common": "0.8.1",
     "@atproto/crypto": "0.5.4",
     "@ipld/dag-cbor": "^9.0.0",
+    "@noble/post-quantum": "0.7.1",
     "multiformats": "^13.0.0",
     "uint8arrays": "^5.0.0",
     "zod": "^3.23.8"

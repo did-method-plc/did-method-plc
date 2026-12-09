@@ -2,9 +2,10 @@ import * as cbor from '@ipld/dag-cbor'
 import type { CID } from 'multiformats/cid'
 import * as uint8arrays from 'uint8arrays'
 import type { Keypair } from '@atproto/crypto'
-import { sha256, verifySignature } from '@atproto/crypto'
+import { sha256 } from '@atproto/crypto'
 import { check, cidForCbor } from '@atproto/common'
 import * as t from './types.js'
+import { verifySignature } from './mldsa.js'
 import {
   GenesisHashError,
   ImproperOperationError,
