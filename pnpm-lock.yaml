@@ -203,6 +203,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@atproto/crypto': github:fil-forge/atproto#02310888972ef7b87d5d0bb125a0a34e1e326d03&path:packages/crypto
+
 importers:
 
   .:
@@ -265,8 +268,8 @@ importers:
         specifier: 0.8.1
         version: 0.8.1
       '@atproto/crypto':
-        specifier: 0.5.4
-        version: 0.5.4
+        specifier: github:fil-forge/atproto#02310888972ef7b87d5d0bb125a0a34e1e326d03&path:packages/crypto
+        version: https://codeload.github.com/fil-forge/atproto/tar.gz/02310888972ef7b87d5d0bb125a0a34e1e326d03#path:packages/crypto
       '@ipld/dag-cbor':
         specifier: ^9.0.0
         version: 9.2.7
@@ -293,8 +296,8 @@ importers:
         specifier: 0.8.1
         version: 0.8.1
       '@atproto/crypto':
-        specifier: 0.5.4
-        version: 0.5.4
+        specifier: github:fil-forge/atproto#02310888972ef7b87d5d0bb125a0a34e1e326d03&path:packages/crypto
+        version: https://codeload.github.com/fil-forge/atproto/tar.gz/02310888972ef7b87d5d0bb125a0a34e1e326d03#path:packages/crypto
       '@did-plc/lib':
         specifier: workspace:*
         version: link:../lib
@@ -403,8 +406,9 @@ packages:
     resolution: {integrity: sha512-WvgY0CDgodmTS7B1KDVFt868h1b85iQtQZeoDVI+6oOZmg1jINWUl+bZ1rwf59Tk1PqcMz5OzH6OS2J7Mb9/Iw==}
     engines: {node: '>=22'}
 
-  '@atproto/crypto@0.5.4':
-    resolution: {integrity: sha512-UR0BkuYNYuFtw+dA+y/oPPxzX0SWRnGJ+1Cfh/jGP1BvjRUyezK3omjpeLms5fYrXbM9vnfX+ckJFJqkBgLOdw==}
+  '@atproto/crypto@https://codeload.github.com/fil-forge/atproto/tar.gz/02310888972ef7b87d5d0bb125a0a34e1e326d03#path:packages/crypto':
+    resolution: {gitHosted: true, integrity: sha512-nK028Z7dmyV+rm9kwQkljpaX8Kckzs8ahKhE4cGV7lu2g4WGjuOfnFxuJfqd1gP7JVrBs5xzTUb8QJSvuoijLg==, path: packages/crypto, tarball: https://codeload.github.com/fil-forge/atproto/tar.gz/02310888972ef7b87d5d0bb125a0a34e1e326d03}
+    version: 0.5.9
     engines: {node: '>=22'}
 
   '@atproto/lex-cbor@0.1.6':
@@ -2795,10 +2799,11 @@ snapshots:
       multiformats: 13.4.2
       pino: 10.3.1
 
-  '@atproto/crypto@0.5.4':
+  '@atproto/crypto@https://codeload.github.com/fil-forge/atproto/tar.gz/02310888972ef7b87d5d0bb125a0a34e1e326d03#path:packages/crypto':
     dependencies:
       '@noble/curves': 1.8.0
       '@noble/hashes': 1.7.0
+      '@noble/post-quantum': 0.7.1
       uint8arrays: 5.1.1
 
   '@atproto/lex-cbor@0.1.6':

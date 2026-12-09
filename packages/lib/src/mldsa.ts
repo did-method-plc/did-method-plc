@@ -1,124 +1,78 @@
 // ML-DSA (FIPS 204) rotation keys.
 //
-// @atproto/crypto only knows secp256k1 and P-256. This module adds ML-DSA-44
-// and ML-DSA-65 did:keys and signatures, and delegates every other key type
-// to @atproto/crypto. It is self-contained so it can move into
-// @atproto/crypto later.
+// did:key parsing, formatting and signature verification come from
+// @atproto/crypto's opt-in ML-DSA plugins. did:plc rotation keys may be
+// secp256k1, P-256, ML-DSA-44 or ML-DSA-65; the plugin list below leaves out
+// ML-DSA-87, which did:plc rejects.
 
 import * as crypto from '@atproto/crypto'
 import type { ExportableKeypair, ParsedMultikey } from '@atproto/crypto'
 import { ml_dsa44, ml_dsa65 } from '@noble/post-quantum/ml-dsa.js'
-import * as uint8arrays from 'uint8arrays'
 
-export const ML_DSA_44_JWT_ALG = 'ML-DSA-44'
-export const ML_DSA_65_JWT_ALG = 'ML-DSA-65'
+export const ML_DSA_44_JWT_ALG = crypto.ML_DSA_44_JWT_ALG
+export const ML_DSA_65_JWT_ALG = crypto.ML_DSA_65_JWT_ALG
 
 export type MlDsaJwtAlg = typeof ML_DSA_44_JWT_ALG | typeof ML_DSA_65_JWT_ALG
 
-type MlDsaParams = {
-  jwtAlg: MlDsaJwtAlg
-  // unsigned-varint encoding of the multicodec code
-  prefix: Uint8Array
-  publicKeyLength: number
-  signatureLength: number
-  dsa: typeof ml_dsa44
-}
-
-const PARAMS: readonly MlDsaParams[] = [
-  {
-    jwtAlg: ML_DSA_44_JWT_ALG,
-    prefix: new Uint8Array([0x90, 0x24]), // mldsa-44-pub, 0x1210
-    publicKeyLength: 1312,
-    signatureLength: 2420,
-    dsa: ml_dsa44,
-  },
-  {
-    jwtAlg: ML_DSA_65_JWT_ALG,
-    prefix: new Uint8Array([0x91, 0x24]), // mldsa-65-pub, 0x1211
-    publicKeyLength: 1952,
-    signatureLength: 3309,
-    dsa: ml_dsa65,
-  },
+const ML_DSA_JWT_ALGS: readonly string[] = [
+  ML_DSA_44_JWT_ALG,
+  ML_DSA_65_JWT_ALG,
 ]
 
-const paramsForAlg = (jwtAlg: string): MlDsaParams => {
-  const params = PARAMS.find((p) => p.jwtAlg === jwtAlg)
-  if (!params) {
-    throw new Error(`Unsupported ML-DSA parameter set: ${jwtAlg}`)
-  }
-  return params
-}
-
-const hasPrefix = (bytes: Uint8Array, prefix: Uint8Array): boolean =>
-  bytes.length >= prefix.length && prefix.every((b, i) => bytes[i] === b)
-
-type ParsedMlDsaKey = ParsedMultikey & { params: MlDsaParams }
-
-// Returns null when the did:key is not an ML-DSA key; throws when it is an
-// ML-DSA key with the wrong public key length.
-const parseMlDsaDidKey = (did: string): ParsedMlDsaKey | null => {
-  const multikey = crypto.extractMultikey(did)
-  const prefixed = crypto.extractPrefixedBytes(multikey)
-  const params = PARAMS.find((p) => hasPrefix(prefixed, p.prefix))
-  if (!params) return null
-  const keyBytes = prefixed.slice(params.prefix.length)
-  if (keyBytes.length !== params.publicKeyLength) {
-    throw new Error(
-      `Invalid ${params.jwtAlg} public key length: ${keyBytes.length}`,
-    )
-  }
-  return { jwtAlg: params.jwtAlg, keyBytes, params }
-}
+/**
+ * The @atproto/crypto plugins used to parse and verify rotation keys. The
+ * list leaves out ML-DSA-87, so the library itself rejects those keys with
+ * "Unsupported key type".
+ */
+const ROTATION_KEY_PLUGINS: crypto.DidKeyPlugin[] = [
+  crypto.p256Plugin,
+  crypto.secp256k1Plugin,
+  crypto.mlDsa44Plugin,
+  crypto.mlDsa65Plugin,
+]
 
 /**
  * Parses a did:key for any supported rotation key type: secp256k1, P-256,
- * ML-DSA-44 or ML-DSA-65. Throws for anything else.
+ * ML-DSA-44 or ML-DSA-65. Throws for anything else, including ML-DSA-87.
  */
-export const parseDidKey = (did: string): ParsedMultikey => {
-  const mldsa = parseMlDsaDidKey(did)
-  if (mldsa) {
-    return { jwtAlg: mldsa.jwtAlg, keyBytes: mldsa.keyBytes }
-  }
-  return crypto.parseDidKey(did)
-}
+export const parseDidKey = (did: string): ParsedMultikey =>
+  crypto.parseDidKey(did, { plugins: ROTATION_KEY_PLUGINS })
 
 export const formatMlDsaDidKey = (
   jwtAlg: string,
   publicKey: Uint8Array,
 ): string => {
-  const params = paramsForAlg(jwtAlg)
-  if (publicKey.length !== params.publicKeyLength) {
-    throw new Error(
-      `Invalid ${params.jwtAlg} public key length: ${publicKey.length}`,
-    )
+  if (!ML_DSA_JWT_ALGS.includes(jwtAlg)) {
+    throw new Error(`Unsupported ML-DSA parameter set: ${jwtAlg}`)
   }
-  const prefixed = uint8arrays.concat([params.prefix, publicKey])
-  return `did:key:z${uint8arrays.toString(prefixed, 'base58btc')}`
+  return crypto.formatDidKey(jwtAlg, publicKey, {
+    plugins: crypto.mlDsaPlugins,
+  })
 }
 
 /**
- * Verifies a signature against a did:key. ML-DSA keys use FIPS 204
- * ML-DSA.Verify (pure mode, empty context) over the message bytes; a
- * wrong-length signature is invalid. Other key types are verified by
- * @atproto/crypto with its default (strict, low-S) rules.
+ * Verifies a signature against a rotation key did:key. ML-DSA keys use
+ * FIPS 204 ML-DSA.Verify (pure mode, empty context) over the message bytes;
+ * a wrong-length signature is invalid. ECDSA keys use @atproto/crypto's
+ * default (strict, low-S) rules. Throws for unsupported key types.
  */
 export const verifySignature = async (
   didKey: string,
   data: Uint8Array,
   sig: Uint8Array,
 ): Promise<boolean> => {
-  const mldsa = parseMlDsaDidKey(didKey)
-  if (!mldsa) {
-    return crypto.verifySignature(didKey, data, sig)
-  }
-  if (sig.length !== mldsa.params.signatureLength) {
-    return false
-  }
-  return mldsa.params.dsa.verify(sig, data, mldsa.keyBytes)
+  return crypto.verifySignature(didKey, data, sig, {
+    plugins: ROTATION_KEY_PLUGINS,
+  })
 }
 
 const randomBytes32 = (): Uint8Array =>
   globalThis.crypto.getRandomValues(new Uint8Array(32))
+
+const NOBLE_DSA = {
+  [ML_DSA_44_JWT_ALG]: ml_dsa44,
+  [ML_DSA_65_JWT_ALG]: ml_dsa65,
+} as const
 
 export type MlDsaKeypairOpts = {
   /**
@@ -135,30 +89,27 @@ export type MlDsaKeypairOpts = {
 
 /**
  * An ML-DSA-44 or ML-DSA-65 keypair, derived from a 32-byte seed, usable
- * anywhere an @atproto/crypto Keypair is accepted.
+ * anywhere an @atproto/crypto Keypair is accepted. It wraps @atproto/crypto's
+ * MlDsaKeypair, which signs hedged with the platform CSPRNG. The
+ * `deterministic` and `extraEntropy` options have no equivalent there, so
+ * those signatures come from @noble/post-quantum directly.
  */
 export class MlDsaKeypair implements ExportableKeypair {
   readonly jwtAlg: MlDsaJwtAlg
-  private readonly params: MlDsaParams
+  private readonly inner: crypto.MlDsaKeypair
   private readonly seed: Uint8Array
-  private readonly secretKey: Uint8Array
-  private readonly publicKey: Uint8Array
-  private readonly didKey: string
   private readonly deterministic: boolean
   private readonly extraEntropy?: () => Uint8Array
+  private secretKey?: Uint8Array
 
   private constructor(
-    params: MlDsaParams,
+    jwtAlg: MlDsaJwtAlg,
     seed: Uint8Array,
     opts: MlDsaKeypairOpts,
   ) {
-    const { secretKey, publicKey } = params.dsa.keygen(seed)
-    this.jwtAlg = params.jwtAlg
-    this.params = params
+    this.jwtAlg = jwtAlg
     this.seed = seed
-    this.secretKey = secretKey
-    this.publicKey = publicKey
-    this.didKey = formatMlDsaDidKey(params.jwtAlg, publicKey)
+    this.inner = new crypto.MlDsaKeypair(jwtAlg, seed, false)
     this.deterministic = opts.deterministic ?? false
     this.extraEntropy = opts.extraEntropy
   }
@@ -168,10 +119,13 @@ export class MlDsaKeypair implements ExportableKeypair {
     seed: Uint8Array,
     opts: MlDsaKeypairOpts = {},
   ): MlDsaKeypair {
+    if (!ML_DSA_JWT_ALGS.includes(jwtAlg)) {
+      throw new Error(`Unsupported ML-DSA parameter set: ${jwtAlg}`)
+    }
     if (seed.length !== 32) {
       throw new Error(`ML-DSA seed must be 32 bytes, got ${seed.length}`)
     }
-    return new MlDsaKeypair(paramsForAlg(jwtAlg), seed.slice(), opts)
+    return new MlDsaKeypair(jwtAlg, seed.slice(), opts)
   }
 
   static create(
@@ -182,18 +136,21 @@ export class MlDsaKeypair implements ExportableKeypair {
   }
 
   publicKeyBytes(): Uint8Array {
-    return this.publicKey.slice()
+    return this.inner.publicKeyBytes().slice()
   }
 
   did(): string {
-    return this.didKey
+    return this.inner.did()
   }
 
   async sign(msg: Uint8Array): Promise<Uint8Array> {
-    const extraEntropy = this.deterministic
-      ? false
-      : (this.extraEntropy ?? randomBytes32)()
-    return this.params.dsa.sign(msg, this.secretKey, { extraEntropy })
+    if (!this.deterministic && !this.extraEntropy) {
+      return this.inner.sign(msg)
+    }
+    const dsa = NOBLE_DSA[this.jwtAlg]
+    this.secretKey ??= dsa.keygen(this.seed).secretKey
+    const extraEntropy = this.deterministic ? false : this.extraEntropy!()
+    return dsa.sign(msg, this.secretKey, { extraEntropy })
   }
 
   /** Returns the 32-byte seed. */

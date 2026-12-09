@@ -40,7 +40,7 @@
   },
   "dependencies": {
     "@atproto/common": "0.8.1",
-    "@atproto/crypto": "0.5.4",
+    "@atproto/crypto": "github:fil-forge/atproto#02310888972ef7b87d5d0bb125a0a34e1e326d03&path:packages/crypto",
     "@did-plc/lib": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/core": "^2.9.0",
