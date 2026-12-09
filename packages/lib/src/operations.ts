@@ -1,15 +1,17 @@
 import * as cbor from '@ipld/dag-cbor'
-import { CID } from 'multiformats/cid'
+import type { CID } from 'multiformats/cid'
 import * as uint8arrays from 'uint8arrays'
-import { Keypair, sha256, verifySignature } from '@atproto/crypto'
+import type { Keypair } from '@atproto/crypto'
+import { sha256 } from '@atproto/crypto'
 import { check, cidForCbor } from '@atproto/common'
-import * as t from './types'
+import * as t from './types.js'
+import { verifySignature } from './mldsa.js'
 import {
   GenesisHashError,
   ImproperOperationError,
   InvalidSignatureError,
   MisorderedOperationError,
-} from './error'
+} from './error.js'
 
 export const didForCreateOp = async (op: t.CompatibleOp) => {
   const hashOfGenesis = await sha256(cbor.encode(op))
@@ -21,18 +23,47 @@ export const didForCreateOp = async (op: t.CompatibleOp) => {
 // Operations formatting
 // ---------------------------
 
-export const formatAtprotoOp = (opts: {
+export type AtprotoOpOpts = {
+  /** did:key written to `verificationMethods.atproto` */
   signingKey: string
+  /** did:key written to `verificationMethods.atproto_kem` */
+  kemKey?: string
+  /**
+   * Further verification methods, by id. Must not name an id that
+   * `signingKey` or `kemKey` also sets.
+   */
+  verificationMethods?: Record<string, string>
   handle: string
   pds: string
   rotationKeys: string[]
-  prev: CID | null
-}): t.UnsignedOperation => {
+}
+
+// Combines the explicitly-named atproto keys with any further verification
+// methods, refusing to let one silently override the other.
+const atprotoVerificationMethods = (opts: {
+  signingKey?: string
+  kemKey?: string
+  verificationMethods?: Record<string, string>
+}): Record<string, string> => {
+  const named: Record<string, string> = {}
+  if (opts.signingKey !== undefined) named.atproto = opts.signingKey
+  if (opts.kemKey !== undefined) named.atproto_kem = opts.kemKey
+  for (const id of Object.keys(named)) {
+    if (opts.verificationMethods && id in opts.verificationMethods) {
+      throw new Error(
+        `verificationMethods.${id} conflicts with the ${id === 'atproto' ? 'signingKey' : 'kemKey'} option`,
+      )
+    }
+  }
+  return { ...opts.verificationMethods, ...named }
+}
+
+export const formatAtprotoOp = (
+  opts: AtprotoOpOpts & { prev: CID | null },
+): t.UnsignedOperation => {
   return {
     type: 'plc_operation',
-    verificationMethods: {
-      atproto: opts.signingKey,
-    },
+    verificationMethods: atprotoVerificationMethods(opts),
     rotationKeys: opts.rotationKeys,
     alsoKnownAs: [ensureAtprotoPrefix(opts.handle)],
     services: {
@@ -45,24 +76,15 @@ export const formatAtprotoOp = (opts: {
   }
 }
 
-export const atprotoOp = async (opts: {
-  signingKey: string
-  handle: string
-  pds: string
-  rotationKeys: string[]
-  prev: CID | null
-  signer: Keypair
-}) => {
+export const atprotoOp = async (
+  opts: AtprotoOpOpts & { prev: CID | null; signer: Keypair },
+) => {
   return addSignature(formatAtprotoOp(opts), opts.signer)
 }
 
-export const createOp = async (opts: {
-  signingKey: string
-  handle: string
-  pds: string
-  rotationKeys: string[]
-  signer: Keypair
-}): Promise<{ op: t.Operation; did: string }> => {
+export const createOp = async (
+  opts: AtprotoOpOpts & { signer: Keypair },
+): Promise<{ op: t.Operation; did: string }> => {
   const op = await atprotoOp({ ...opts, prev: null })
   const did = await didForCreateOp(op)
   return { op, did }
@@ -90,19 +112,20 @@ export const createUpdateOp = async (
 export const createAtprotoUpdateOp = async (
   lastOp: t.CompatibleOp,
   signer: Keypair,
-  opts: Partial<{
-    signingKey: string
-    handle: string
-    pds: string
-    rotationKeys: string[]
-  }>,
+  opts: Partial<AtprotoOpOpts>,
 ) => {
+  // validate before signing anything
+  const verificationMethods = atprotoVerificationMethods({
+    signingKey: opts.signingKey || undefined,
+    kemKey: opts.kemKey || undefined,
+    verificationMethods: opts.verificationMethods,
+  })
   return createUpdateOp(lastOp, signer, (normalized) => {
     const updated = { ...normalized }
-    if (opts.signingKey) {
+    if (Object.keys(verificationMethods).length > 0) {
       updated.verificationMethods = {
         ...normalized.verificationMethods,
-        atproto: opts.signingKey,
+        ...verificationMethods,
       }
     }
     if (opts.handle) {
@@ -137,12 +160,20 @@ export const createAtprotoUpdateOp = async (
   })
 }
 
-export const updateAtprotoKeyOp = async (
+export const updateAtprotoSigningKeyOp = async (
   lastOp: t.CompatibleOp,
   signer: Keypair,
   signingKey: string,
 ): Promise<t.Operation> => {
   return createAtprotoUpdateOp(lastOp, signer, { signingKey })
+}
+
+export const updateAtprotoKemKeyOp = async (
+  lastOp: t.CompatibleOp,
+  signer: Keypair,
+  kemKey: string,
+): Promise<t.Operation> => {
+  return createAtprotoUpdateOp(lastOp, signer, { kemKey })
 }
 
 export const updateHandleOp = async (

@@ -1,15 +1,16 @@
+import { beforeAll, describe, expect, it } from 'vitest'
 import { cidForCbor, DAY } from '@atproto/common'
 import { Secp256k1Keypair } from '@atproto/crypto'
+import type { CreateOpV1 } from '../src/index.js'
 import {
   assureValidNextOp,
-  CreateOpV1,
   deprecatedSignCreate,
   didForCreateOp,
   normalizeOp,
   updateRotationKeysOp,
-  updateAtprotoKeyOp,
+  updateAtprotoSigningKeyOp,
   validateOperationLog,
-} from '../src'
+} from '../src/index.js'
 import * as fs from 'fs/promises'
 import * as path from 'path'
 
@@ -73,7 +74,7 @@ describe('compatibility', () => {
     const legacyCid = await cidForCbor(legacyOp)
     const newSigner = await Secp256k1Keypair.create()
     const newRotater = await Secp256k1Keypair.create()
-    const nextOp = await updateAtprotoKeyOp(
+    const nextOp = await updateAtprotoSigningKeyOp(
       legacyOp,
       signingKey,
       newSigner.did(),
@@ -110,7 +111,7 @@ describe('compatibility', () => {
       if (fileName.includes('nullif')) continue // validateOperationLog does not handle nullifications
       const testPath = path.join(valid_audit_logs, fileName)
       const testcase = JSON.parse(await fs.readFile(testPath, 'utf8'))
-      const ops = testcase.map((logItem) => logItem.operation)
+      const ops = testcase.map((logItem: any) => logItem.operation)
       await validateOperationLog(testcase[0].did, ops)
     }
   })
@@ -127,7 +128,7 @@ describe('compatibility', () => {
     async function validateLogForPath(fileName: string) {
       const testPath = path.join(invalid_audit_logs, fileName)
       const testcase = JSON.parse(await fs.readFile(testPath, 'utf8'))
-      const ops = testcase.map((logItem) => logItem.operation)
+      const ops = testcase.map((logItem: any) => logItem.operation)
       await validateOperationLog(testcase[0].did, ops)
     }
 
@@ -158,5 +159,21 @@ describe('compatibility', () => {
     await expect(
       validateLogForPath('log_invalid_update_tombstoned.json'),
     ).rejects.toThrowError('Operations not correctly ordered')
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa_sig.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa87_key.json'),
+    ).rejects.toThrowError('Unsupported key type')
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa_sig_hint.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa_sig_trailing.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
   })
 })

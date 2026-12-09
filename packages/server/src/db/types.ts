@@ -1,5 +1,5 @@
-import * as plc from '@did-plc/lib'
-import { Generated, Selectable } from 'kysely'
+import type * as plc from '@did-plc/lib'
+import type { Generated, Selectable } from 'kysely'
 
 export interface PlcDatabase {
   close(): Promise<void>
@@ -8,19 +8,27 @@ export interface PlcDatabase {
     did: string,
     proposed: plc.CompatibleOpOrTombstone,
     proposedDate: Date,
+    ifMatch?: string,
   ): Promise<void>
   opsForDid(did: string): Promise<plc.CompatibleOpOrTombstone[]>
   indexedOpsForDid(
     did: string,
     includeNull?: boolean,
   ): Promise<plc.IndexedOperation[]>
-  lastOpForDid(did: string): Promise<plc.CompatibleOpOrTombstone | null>
+  lastOpForDid(did: string): Promise<OperationsTableEntry | null>
   exportOps(count: number, after?: Date): Promise<plc.ExportedOp[]>
   exportOpsSeq(count: number, after: number): Promise<plc.ExportedOpWithSeq[]>
   removeInvalidOps(
     did: string,
     cid: string,
   ): Promise<plc.CompatibleOpOrTombstone[]>
+  curr(): Promise<OperationsTableEntry | null>
+  next(cursor: number): Promise<OperationsTableEntry | null>
+  requestSeqRange(opts: {
+    earliestSeq?: number
+    latestSeq?: number
+    limit?: number
+  }): Promise<plc.ExportedOpWithSeq[]>
 }
 
 export interface DidsTable {

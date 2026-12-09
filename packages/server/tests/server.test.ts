@@ -1,18 +1,19 @@
-import axios, { AxiosError } from 'axios'
-import { P256Keypair } from '@atproto/crypto'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
 import * as plc from '@did-plc/lib'
-import { CloseFn, runTestServer, TEST_ADMIN_SECRET } from './_util'
-import { check } from '@atproto/common'
-import { Database } from '../src'
+import type { CloseFn } from './_util.js'
+import { runTestServer, TEST_ADMIN_SECRET } from './_util.js'
+import { check, cidForCbor } from '@atproto/common'
+import type { PgDatabase } from '../src/index.js'
 import { didForCreateOp, PlcClientError } from '@did-plc/lib'
 
 describe('PLC server', () => {
   let handle1 = 'at://alice.example.com'
-  let handle2 = 'at://bob.example.com'
+  const handle2 = 'at://bob.example.com'
   let atpPds = 'https://example.com'
 
   let close: CloseFn
-  let db: Database
+  let db: PgDatabase
   let client: plc.Client
 
   let signingKey: P256Keypair
@@ -88,7 +89,7 @@ describe('PLC server', () => {
     handle1 = 'at://ali.example2.com'
     atpPds = 'https://example2.com'
 
-    await client.updateAtprotoKey(did1, rotationKey1, signingKey.did())
+    await client.updateAtprotoSigningKey(did1, rotationKey1, signingKey.did())
     await client.updateRotationKeys(did1, rotationKey1, [
       newRotationKey.did(),
       rotationKey2.did(),
@@ -121,12 +122,12 @@ describe('PLC server', () => {
 
     // Note: atproto itself does not currently support ed25519 keys, but PLC
     // does not have opinions about atproto (or other services!)
-    await client.updateAtprotoKey(did2, rotationKey3, newSigningKey)
+    await client.updateAtprotoSigningKey(did2, rotationKey3, newSigningKey)
 
     // a BLS12-381 key
     const exoticSigningKeyFromTheFuture =
       'did:key:zUC7K4ndUaGZgV7Cp2yJy6JtMoUHY6u7tkcSYUvPrEidqBmLCTLmi6d5WvwnUqejscAkERJ3bfjEiSYtdPkRSE8kSa11hFBr4sTgnbZ95SJj19PN2jdvJjyzpSZgxkyyxNnBNnY'
-    await client.updateAtprotoKey(
+    await client.updateAtprotoSigningKey(
       did2,
       rotationKey3,
       exoticSigningKeyFromTheFuture,
@@ -145,19 +146,19 @@ describe('PLC server', () => {
   })
 
   it('does not allow syntactically invalid verificationMethod keys', async () => {
-    const promise1 = client.updateAtprotoKey(
+    const promise1 = client.updateAtprotoSigningKey(
       did2,
       rotationKey3,
       'did:key:BJV2WY5DJMJQXGZJANFZSAYLXMVZW63LFEEQFY3ZP', // not b58 (b32!)
     )
     await expect(promise1).rejects.toThrow(PlcClientError)
-    const promise2 = client.updateAtprotoKey(
+    const promise2 = client.updateAtprotoSigningKey(
       did2,
       rotationKey3,
       'did:banana', // a malformed did:key
     )
     await expect(promise2).rejects.toThrow(PlcClientError)
-    const promise3 = client.updateAtprotoKey(
+    const promise3 = client.updateAtprotoSigningKey(
       did2,
       rotationKey3,
       'blah', // an even more malformed did:key
@@ -166,11 +167,11 @@ describe('PLC server', () => {
   })
 
   it('does not allow unreasonably long verificationMethod keys', async () => {
-    const promise = client.updateAtprotoKey(
-      did2,
-      rotationKey3,
-      'did:key:z41vu8qtWtp8XRJ9Te5QhkyzU9ByBbiw7bZHKXDjZ8iYorixqZQmEZpxgVSteYirYWMBjqQuEbMYTDsCzXXCAanCSH2xG2cwpbCWGZ2coY2PnhbrDVo7QghsAHpm2X5zsRRwDLyUcm9MTNQAZuRs2B22ygQw3UwkKLA7PZ9ZQ9wMHppmkoaBapmUGaxRNjp1Mt4zxrm9RbEx8FiK3ANBL1fsjggNqvkKpbj6MjntRScPQnJCes9Vt1cFe3iwNP7Ya9RfbaKsVi1eothvSBcbWoouHActGeakHgqFLj1JpbkP7PL3hGGSWLQbXxzmdrfzBCYAtiUxGRvpf3JiaNA2WYbJTh58bzx',
-    )
+    // 4097 characters, one over the limit
+    const longKey =
+      'did:key:z' + '41vu8qtWtp8XRJ9Te5Qh'.repeat(205).slice(0, 4088)
+    expect(longKey.length).toBe(4097)
+    const promise = client.updateAtprotoSigningKey(did2, rotationKey3, longKey)
     await expect(promise).rejects.toThrow(PlcClientError)
   })
 
@@ -183,7 +184,7 @@ describe('PLC server', () => {
 
   it('rejects on bad updates', async () => {
     const newKey = await P256Keypair.create()
-    const operation = client.updateAtprotoKey(did1, newKey, newKey.did())
+    const operation = client.updateAtprotoSigningKey(did1, newKey, newKey.did())
     await expect(operation).rejects.toThrow()
   })
 
@@ -201,7 +202,10 @@ describe('PLC server', () => {
       rotationKey1.did(),
       newKey.did(),
     ])
-    await client.sendOperation(did1, op)
+    await expect(client.sendOperation(did1, op)).rejects.toBeInstanceOf(
+      plc.PlcPrevMismatchError,
+    )
+    await client.sendOperation(did1, op, { ignorePrevMismatch: true })
 
     rotationKey2 = newKey
 
@@ -260,9 +264,9 @@ describe('PLC server', () => {
     await Promise.all(
       keys.map(async (key) => {
         try {
-          await client.updateAtprotoKey(did1, rotationKey1, key.did())
+          await client.updateAtprotoSigningKey(did1, rotationKey1, key.did())
           successes++
-        } catch (err) {
+        } catch {
           failures++
         }
       }),
@@ -284,9 +288,12 @@ describe('PLC server', () => {
   })
 
   it('exports the data set', async () => {
-    const res = await axios.get(`${client.url}/export`) // "legacy" non-sequenced export
-    const data = res.data.split('\n').map(JSON.parse)
-    expect(data.every((row) => check.is(row, plc.def.exportedOp))).toBeTruthy()
+    // "legacy" non-sequenced export
+    const text = await (await fetch(`${client.url}/export`)).text()
+    const data = text.split('\n').map((line) => JSON.parse(line))
+    expect(
+      data.every((row: any) => check.is(row, plc.def.exportedOp)),
+    ).toBeTruthy()
     expect(data.length).toEqual(32)
     for (let i = 1; i < data.length; i++) {
       expect(data[i].createdAt >= data[i - 1].createdAt).toBeTruthy()
@@ -339,14 +346,91 @@ describe('PLC server', () => {
     await expect(attempt).rejects.toThrow()
   })
 
+  const postWithIfMatch = (did: string, op: unknown, ifMatch: string) =>
+    fetch(client.postOpUrl(did), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'if-match': ifMatch },
+      body: JSON.stringify(op),
+    })
+
+  it('updates a did with If-Match: *', async () => {
+    const lastOp = await client.ensureLastOp(did2)
+    const op = await plc.updateHandleOp(
+      lastOp,
+      rotationKey3,
+      'at://bob2.example.com',
+    )
+    const res = await postWithIfMatch(did2, op, '*')
+    expect(res.status).toEqual(200)
+
+    const doc = await client.getDocumentData(did2)
+    expect(doc.alsoKnownAs).toEqual(['at://bob2.example.com'])
+  })
+
+  it('updates a did with If-Match: <etag>', async () => {
+    const res = await fetch(`${client.url}/${did2}/log/last`)
+    const lastOp = await res.json()
+    const etag = `"${await cidForCbor(lastOp)}"`
+    expect(res.headers.get('etag')).toEqual(etag)
+    const res2 = await fetch(client.postOpUrl(did2))
+    expect(res2.headers.get('etag')).toEqual(etag)
+
+    const op = await plc.updateHandleOp(
+      lastOp,
+      rotationKey3,
+      'at://bob3.example.com',
+    )
+    const res3 = await postWithIfMatch(did2, op, etag)
+    expect(res3.status).toEqual(200)
+
+    const doc = await client.getDocumentData(did2)
+    expect(doc.alsoKnownAs).toEqual(['at://bob3.example.com'])
+  })
+
+  it('rejects an update when If-Match is not the most recent op', async () => {
+    const ops = await client.getOperationLog(did2)
+    const staleEtag = `"${await cidForCbor(ops.at(-2))}"`
+    const lastOp = await client.ensureLastOp(did2)
+    const op = await plc.updateHandleOp(
+      lastOp,
+      rotationKey3,
+      'at://bob4.example.com',
+    )
+    const res = await postWithIfMatch(did2, op, staleEtag)
+    expect(res.status).toEqual(412)
+
+    const doc = await client.getDocumentData(did2)
+    expect(doc.alsoKnownAs).toEqual(['at://bob3.example.com'])
+  })
+
+  it('does not create a did with If-Match: *', async () => {
+    const { op, did } = await plc.createOp({
+      signingKey: signingKey.did(),
+      rotationKeys: [rotationKey1.did()],
+      handle: handle1,
+      pds: atpPds,
+      signer: rotationKey1,
+    })
+    const res = await postWithIfMatch(did, op, '*')
+    expect(res.status).toEqual(412)
+
+    const promise2 = client.getDocumentData(did)
+    await expect(promise2).rejects.toThrow(PlcClientError)
+  })
+
   it('disallows removal of valid operations.', async () => {
     const auditLog = await client.getAuditableLog(did1)
-    const promise = axios.post(`${client.url}/admin/removeInvalidOps`, {
-      adminSecret: TEST_ADMIN_SECRET,
-      did: did1,
-      cid: auditLog[0].cid,
+    const res = await fetch(`${client.url}/admin/removeInvalidOps`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        adminSecret: TEST_ADMIN_SECRET,
+        did: did1,
+        cid: auditLog[0].cid,
+      }),
     })
-    await expect(promise).rejects.toThrow(AxiosError)
+    expect(res.ok).toBe(false)
+    expect(res.status).toEqual(400)
   })
 
   it('allows invalid operations to be removed using adminSecret', async () => {
@@ -378,14 +462,146 @@ describe('PLC server', () => {
       .execute()
 
     // attempt removal
-    const removedOps = (
-      await axios.post(`${client.url}/admin/removeInvalidOps`, {
+    const removeRes = await fetch(`${client.url}/admin/removeInvalidOps`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
         adminSecret: TEST_ADMIN_SECRET,
         did: did,
         cid: res.cid,
-      })
-    ).data
+      }),
+    })
+    expect(removeRes.ok).toBe(true)
+    const removedOps = await removeRes.json()
     expect(removedOps).toEqual([res.operation]) // should return the removed op
+  })
+
+  it('rejects non-PLC identifiers before querying the database', async () => {
+    const lastOpForDid = vi.spyOn(db, 'lastOpForDid')
+    const opsForDid = vi.spyOn(db, 'opsForDid')
+    const indexedOpsForDid = vi.spyOn(db, 'indexedOpsForDid')
+    const invalidDid = 'did:web:example.com'
+
+    try {
+      for (const path of ['', '/data', '/log', '/log/audit', '/log/last']) {
+        const res = await fetch(`${client.url}/${invalidDid}${path}`)
+
+        expect(res.status).toEqual(400)
+        expect(await res.json()).toEqual({
+          message: `Resolution of non-PLC DIDs not supported: ${invalidDid}`,
+        })
+      }
+      expect(lastOpForDid).not.toHaveBeenCalled()
+      expect(opsForDid).not.toHaveBeenCalled()
+      expect(indexedOpsForDid).not.toHaveBeenCalled()
+    } finally {
+      lastOpForDid.mockRestore()
+      opsForDid.mockRestore()
+      indexedOpsForDid.mockRestore()
+    }
+  })
+
+  it.each(['create', 'update'] as const)(
+    'publishes and resolves a P-256 KEM key alongside a signing key (%s)',
+    async (mode) => {
+      const signingKey = await Secp256k1Keypair.create()
+      const kemKey = await P256Keypair.create()
+      const rotationKey = await P256Keypair.create()
+      const otherKey = await P256Keypair.create()
+      const did = await client.createDid({
+        signingKey: signingKey.did(),
+        kemKey: mode === 'create' ? kemKey.did() : undefined,
+        verificationMethods: { other: otherKey.did() },
+        handle: 'kem.test',
+        pds: 'https://kem.example.com',
+        rotationKeys: [rotationKey.did()],
+        signer: rotationKey,
+      })
+
+      if (mode === 'update') {
+        const before = await client.getDocumentData(did)
+        expect(before.verificationMethods).toEqual({
+          atproto: signingKey.did(),
+          other: otherKey.did(),
+        })
+        const beforeDoc = await client.getDocument(did)
+        expect(beforeDoc.verificationMethod.map((vm) => vm.id)).not.toContain(
+          `${did}#atproto_kem`,
+        )
+
+        await client.updateAtprotoKemKey(did, rotationKey, kemKey.did())
+
+        expect(await client.getDocumentData(did)).toEqual({
+          ...before,
+          verificationMethods: {
+            ...before.verificationMethods,
+            atproto_kem: kemKey.did(),
+          },
+        })
+      }
+
+      const data = await client.getDocumentData(did)
+      expect(data).toEqual({
+        did,
+        verificationMethods: {
+          atproto: signingKey.did(),
+          atproto_kem: kemKey.did(),
+          other: otherKey.did(),
+        },
+        rotationKeys: [rotationKey.did()],
+        alsoKnownAs: ['at://kem.test'],
+        services: {
+          atproto_pds: {
+            type: 'AtprotoPersonalDataServer',
+            endpoint: 'https://kem.example.com',
+          },
+        },
+      })
+
+      const doc = await client.getDocument(did)
+      expect(doc.id).toEqual(did)
+      expect(doc.verificationMethod).toHaveLength(3)
+      expect(doc.verificationMethod).toEqual(
+        expect.arrayContaining([
+          {
+            id: `${did}#atproto`,
+            controller: did,
+            type: 'Multikey',
+            publicKeyMultibase: signingKey.did().slice('did:key:'.length),
+          },
+          {
+            id: `${did}#atproto_kem`,
+            controller: did,
+            type: 'Multikey',
+            publicKeyMultibase: kemKey.did().slice('did:key:'.length),
+          },
+          {
+            id: `${did}#other`,
+            controller: did,
+            type: 'Multikey',
+            publicKeyMultibase: otherKey.did().slice('did:key:'.length),
+          },
+        ]),
+      )
+      expect(doc.alsoKnownAs).toEqual(['at://kem.test'])
+      expect(doc.service).toEqual([
+        {
+          id: '#atproto_pds',
+          type: 'AtprotoPersonalDataServer',
+          serviceEndpoint: 'https://kem.example.com',
+        },
+      ])
+    },
+  )
+
+  it("surfaces the directory's error message to client callers", async () => {
+    const unknownDid = 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa'
+    const promise = client.getDocument(unknownDid)
+    await expect(promise).rejects.toThrow(PlcClientError)
+    await expect(promise).rejects.toMatchObject({
+      status: 404,
+      message: `DID not registered: ${unknownDid}`,
+    })
   })
 
   it('healthcheck succeeds when database is available.', async () => {

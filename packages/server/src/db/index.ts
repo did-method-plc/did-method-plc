@@ -1,20 +1,32 @@
+import type { MigrationResult } from 'kysely'
 import { Kysely, Migrator, PostgresDialect, sql } from 'kysely'
-import { Pool as PgPool, types as pgTypes } from 'pg'
+import pg from 'pg'
 import { CID } from 'multiformats/cid'
 import { cidForCbor } from '@atproto/common'
 import * as plc from '@did-plc/lib'
-import { ServerError } from '../error'
-import * as migrations from '../migrations'
-import { DatabaseSchema, PlcDatabase } from './types'
-import MockDatabase from './mock'
-import { enforceOpsRateLimit } from '../constraints'
+import { ServerError } from '../error.js'
+import * as migrations from '../migrations/index.js'
+import type {
+  DatabaseSchema,
+  OperationsTableEntry,
+  PlcDatabase,
+} from './types.js'
+import { enforceIfMatch, enforceOpsRateLimit } from '../constraints.js'
 
-export * from './mock'
-export * from './types'
+// pg is CJS and its named exports are not statically detectable by
+// cjs-module-lexer, so `import { Pool } from 'pg'` fails under Node's ESM
+// loader even though it typechecks.
+const { Pool: PgPool, types: pgTypes } = pg
 
-export class Database implements PlcDatabase {
+export * from './mock.js'
+export * from './types.js'
+
+export class PgDatabase implements PlcDatabase {
   migrator: Migrator
-  constructor(public db: Kysely<DatabaseSchema>, public schema?: string) {
+  constructor(
+    readonly db: Kysely<DatabaseSchema>,
+    readonly schema?: string,
+  ) {
     this.migrator = new Migrator({
       db,
       migrationTableSchema: schema,
@@ -26,7 +38,7 @@ export class Database implements PlcDatabase {
     })
   }
 
-  static postgres(opts: PgOptions): Database {
+  static create(opts: PgOptions): PgDatabase {
     const { schema } = opts
     const pool = new PgPool({
       connectionString: opts.url,
@@ -55,11 +67,7 @@ export class Database implements PlcDatabase {
       dialect: new PostgresDialect({ pool }),
     })
 
-    return new Database(db, schema)
-  }
-
-  static mock(): MockDatabase {
-    return new MockDatabase()
+    return new PgDatabase(db, schema)
   }
 
   async close(): Promise<void> {
@@ -70,7 +78,7 @@ export class Database implements PlcDatabase {
     await sql`select 1`.execute(this.db)
   }
 
-  async migrateToOrThrow(migration: string) {
+  async migrateToOrThrow(migration: string): Promise<MigrationResult[]> {
     if (this.schema !== undefined) {
       await this.db.schema.createSchema(this.schema).ifNotExists().execute()
     }
@@ -84,7 +92,7 @@ export class Database implements PlcDatabase {
     return results
   }
 
-  async migrateToLatestOrThrow() {
+  async migrateToLatestOrThrow(): Promise<MigrationResult[]> {
     if (this.schema !== undefined) {
       await this.db.schema.createSchema(this.schema).ifNotExists().execute()
     }
@@ -102,8 +110,12 @@ export class Database implements PlcDatabase {
     did: string,
     proposed: plc.CompatibleOpOrTombstone,
     proposedDate: Date,
+    ifMatch?: string,
   ): Promise<void> {
     const ops = await this.indexedOpsForDid(did)
+    // checked here rather than in the route so it uses the same ops as validation,
+    // which the prev check in the transaction below guards against concurrent writes
+    enforceIfMatch(ops, ifMatch)
     // throws if invalid
     const { nullified, prev } = await plc.assureValidNextOp(
       did,
@@ -215,7 +227,7 @@ export class Database implements PlcDatabase {
     }))
   }
 
-  async lastOpForDid(did: string): Promise<plc.CompatibleOpOrTombstone | null> {
+  async lastOpForDid(did: string): Promise<OperationsTableEntry | null> {
     const res = await this.db
       .selectFrom('operations')
       .selectAll()
@@ -224,7 +236,7 @@ export class Database implements PlcDatabase {
       .orderBy('createdAt', 'desc')
       .limit(1)
       .executeTakeFirst()
-    return res?.operation ?? null
+    return res ?? null
   }
 
   async exportOps(count: number, after?: Date): Promise<plc.ExportedOp[]> {
@@ -343,6 +355,62 @@ export class Database implements PlcDatabase {
     // return a copy of the invalid ops
     return invalidOps.map((op) => op.operation)
   }
+
+  async curr(): Promise<OperationsTableEntry | null> {
+    const result = await this.db
+      .selectFrom('operations')
+      .selectAll()
+      .where('seq', 'is not', null)
+      .orderBy('seq', 'desc')
+      .limit(1)
+      .executeTakeFirst()
+    return result ?? null
+  }
+
+  async next(cursor: number): Promise<OperationsTableEntry | null> {
+    const result = await this.db
+      .selectFrom('operations')
+      .selectAll()
+      .where('seq', 'is not', null)
+      .where('seq', '>', cursor)
+      .limit(1)
+      .orderBy('seq', 'asc')
+      .executeTakeFirst()
+    return result ?? null
+  }
+
+  async requestSeqRange(opts: {
+    earliestSeq?: number
+    latestSeq?: number
+    limit?: number
+  }): Promise<plc.ExportedOpWithSeq[]> {
+    let builder = this.db
+      .selectFrom('operations')
+      .selectAll()
+      .where('seq', 'is not', null)
+      .orderBy('seq', 'asc')
+
+    if (opts.earliestSeq !== undefined) {
+      builder = builder.where('seq', '>', opts.earliestSeq)
+    }
+    if (opts.latestSeq !== undefined) {
+      builder = builder.where('seq', '<=', opts.latestSeq)
+    }
+    if (opts.limit !== undefined) {
+      builder = builder.limit(opts.limit)
+    }
+
+    const rows = await builder.execute()
+
+    return rows.map((row) => ({
+      seq: row.seq as number,
+      type: 'sequenced_op',
+      did: row.did,
+      operation: row.operation,
+      cid: row.cid,
+      createdAt: row.createdAt.toISOString(),
+    }))
+  }
 }
 
 export type PgOptions = {
@@ -353,4 +421,4 @@ export type PgOptions = {
   poolIdleTimeoutMs?: number
 }
 
-export default Database
+export default PgDatabase

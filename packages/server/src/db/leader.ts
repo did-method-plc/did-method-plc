@@ -1,11 +1,14 @@
 import { sql } from 'kysely'
-import Database from './index'
+import type PgDatabase from './index.js'
 
 export class Leader {
   session: LeaderSession | null = null
   isLockingDb = false
 
-  constructor(public id: number, public db: Database) {}
+  constructor(
+    public id: number,
+    public db: PgDatabase,
+  ) {}
 
   async run<T>(
     task: (ctx: { signal: AbortSignal }) => Promise<T>,

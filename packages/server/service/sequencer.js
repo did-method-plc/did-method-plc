@@ -1,7 +1,4 @@
-'use strict' /* eslint-disable */
-
-require('dd-trace/init') // Only works with commonjs
-const { Database, SequencerLeader, leaderLogger } = require('..')
+import { PgDatabase, SequencerLeader, leaderLogger } from '@did-plc/server'
 
 const main = async () => {
   const dbCreds = JSON.parse(process.env.DB_CREDS_JSON)
@@ -9,7 +6,7 @@ const main = async () => {
   const dbPoolSize = parseMaybeInt(process.env.DB_POOL_SIZE)
   const dbPoolMaxUses = parseMaybeInt(process.env.DB_POOL_MAX_USES)
   const dbPoolIdleTimeoutMs = parseMaybeInt(process.env.DB_POOL_IDLE_TIMEOUT_MS)
-  const db = Database.postgres({
+  const db = PgDatabase.create({
     url: pgUrl(dbCreds),
     schema: dbSchema,
     poolSize: dbPoolSize,
@@ -17,7 +14,7 @@ const main = async () => {
     poolIdleTimeoutMs: dbPoolIdleTimeoutMs,
   })
   const leader = new SequencerLeader(db)
-  leader.run()
+  const leaderRun = leader.run()
 
   const statsInterval = setInterval(async () => {
     if (leader?.isLeader) {
@@ -34,10 +31,24 @@ const main = async () => {
   process.on('SIGTERM', async () => {
     leader.destroy()
     clearInterval(statsInterval)
+    // Release the pool after the leader unlocks so Node can flush telemetry
+    // on beforeExit, including when DB_POOL_IDLE_TIMEOUT_MS disables eviction.
+    try {
+      await leaderRun
+    } finally {
+      await db.close()
+    }
   })
 }
 
-const pgUrl = ({ username = "postgres", password = "postgres", host = "localhost", port = "5432", database = "postgres", sslmode }) => {
+const pgUrl = ({
+  username = 'postgres',
+  password = 'postgres',
+  host = 'localhost',
+  port = '5432',
+  database = 'postgres',
+  sslmode,
+}) => {
   const enc = encodeURIComponent
   return `postgresql://${username}:${enc(password)}@${host}:${port}/${database}${sslmode ? `?sslmode=${enc(sslmode)}` : ''}`
 }

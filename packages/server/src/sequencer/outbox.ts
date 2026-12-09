@@ -1,12 +1,12 @@
 import { AsyncBuffer, AsyncBufferFullError } from '@atproto/common'
-import { Sequencer } from './sequencer'
-import { SeqEvt } from './events'
+import type { Sequencer } from './sequencer.js'
+import type { SeqEvt } from './events.js'
 
 export type OutboxOpts = {
   maxBufferSize: number
 }
 
-export const enum CloseReason {
+export enum CloseReason {
   FutureCursor = 'FutureCursor',
   OutdatedCursor = 'OutdatedCursor',
   ConsumerTooSlow = 'ConsumerTooSlow',
@@ -26,7 +26,10 @@ export class Outbox {
   cutoverBuffer: SeqEvt[]
   outBuffer: AsyncBuffer<SeqEvt>
 
-  constructor(public sequencer: Sequencer, opts: Partial<OutboxOpts> = {}) {
+  constructor(
+    public sequencer: Sequencer,
+    opts: Partial<OutboxOpts> = {},
+  ) {
     const { maxBufferSize = 500 } = opts
     this.cutoverBuffer = []
     this.outBuffer = new AsyncBuffer<SeqEvt>(maxBufferSize)
@@ -59,6 +62,13 @@ export class Outbox {
       if (next && next.createdAt < backfillTime) {
         throw new OutboxError(CloseReason.OutdatedCursor)
       }
+
+      // Seed the floor with the cursor. The sequencer emits from its own poll
+      // position, which can lag behind this subscriber's cursor, so without a
+      // floor the dedupe below admits events the subscriber has already seen.
+      // Backfill yielding nothing (cursor already at head) is exactly when that
+      // happens.
+      this.lastSeen = backfillCursor
 
       for await (const evt of this.getBackfill(backfillCursor)) {
         if (signal?.aborted) return

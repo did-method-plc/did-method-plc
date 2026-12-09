@@ -1,7 +1,6 @@
 import * as crypto from '@atproto/crypto'
-import * as t from './types'
-import { UnsupportedKeyError } from './error'
-import { ParsedMultikey } from '@atproto/crypto'
+import type * as t from './types.js'
+import type { ParsedMultikey } from '@atproto/crypto'
 
 export const formatDidDoc = (data: t.DocumentData): t.DidDocument => {
   const context = [
@@ -64,7 +63,7 @@ const formatKeyAndContext = (key: string): KeyAndContext => {
   let keyInfo: ParsedMultikey
   try {
     keyInfo = crypto.parseDidKey(key)
-  } catch (err) {
+  } catch {
     return {
       // we can't specify a context for a key type we don't recognize
       type: 'Multikey',
