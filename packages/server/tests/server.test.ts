@@ -167,11 +167,11 @@ describe('PLC server', () => {
   })
 
   it('does not allow unreasonably long verificationMethod keys', async () => {
-    const promise = client.updateAtprotoSigningKey(
-      did2,
-      rotationKey3,
-      'did:key:z41vu8qtWtp8XRJ9Te5QhkyzU9ByBbiw7bZHKXDjZ8iYorixqZQmEZpxgVSteYirYWMBjqQuEbMYTDsCzXXCAanCSH2xG2cwpbCWGZ2coY2PnhbrDVo7QghsAHpm2X5zsRRwDLyUcm9MTNQAZuRs2B22ygQw3UwkKLA7PZ9ZQ9wMHppmkoaBapmUGaxRNjp1Mt4zxrm9RbEx8FiK3ANBL1fsjggNqvkKpbj6MjntRScPQnJCes9Vt1cFe3iwNP7Ya9RfbaKsVi1eothvSBcbWoouHActGeakHgqFLj1JpbkP7PL3hGGSWLQbXxzmdrfzBCYAtiUxGRvpf3JiaNA2WYbJTh58bzx',
-    )
+    // 4097 characters, one over the limit
+    const longKey =
+      'did:key:z' + '41vu8qtWtp8XRJ9Te5Qh'.repeat(205).slice(0, 4088)
+    expect(longKey.length).toBe(4097)
+    const promise = client.updateAtprotoSigningKey(did2, rotationKey3, longKey)
     await expect(promise).rejects.toThrow(PlcClientError)
   })
 

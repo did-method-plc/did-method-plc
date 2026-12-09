@@ -1,6 +1,6 @@
 # `did:plc` Method Specification
 
-**Version:** v0.3.1 (November 2026)
+**Version:** v0.4.0 (December 2026)
 
 DID PLC is a self-authenticating [DID](https://www.w3.org/TR/did-core/) which is strongly-consistent, recoverable, and allows for key rotation.
 
@@ -26,7 +26,7 @@ A special operation type is a "tombstone", which clears all of the data fields a
 
 Note that `rotationKeys` and `verificationMethods` (signing keys) may have public keys which are reused across many accounts. There is not necessarily a one-to-one mapping between a DID and either rotation keys or signing keys.
 
-Only `secp256k1` ("k256") and NIST P-256 ("p256") keys are currently supported for rotation keys, whereas `verificationMethods` keys can be any syntactically-valid `did:key`.
+Only `secp256k1` ("k256"), NIST P-256 ("p256"), ML-DSA-44 and ML-DSA-65 keys are currently supported for rotation keys, whereas `verificationMethods` keys can be any syntactically-valid `did:key`.
 
 ### Use with AT Protocol
 
@@ -70,9 +70,11 @@ Legacy `create` operations are stored in the PLC registry and may be returned in
 
 The process for signing and hashing operation objects is to first encode them in the DAG-CBOR binary serialization format. [DAG-CBOR](https://ipld.io/specs/codecs/dag-cbor/spec/) is a restricted subset of the Concise Binary Object Representation (CBOR), an IETF standard (RFC 8949), with semantics and value types similar to JSON.
 
-As an anti-abuse mechanism, operations have a maximum size when encoded as DAG-CBOR. The current limit is 7500 bytes.
+As an anti-abuse mechanism, the signed operation, including the `sig` field, may be at most 14000 bytes when encoded as DAG-CBOR. An operation of 14000 bytes is valid; one of 14001 bytes is not.
 
-For signatures, the object is first encoded as DAG-CBOR _without_ the `sig` field at all (as opposed to a `null` value in that field). Those bytes are signed using ECDSA-SHA256, and the signature value is encoded as follows:
+For signatures, the object is first encoded as DAG-CBOR _without_ the `sig` field at all (as opposed to a `null` value in that field). The signature algorithm depends on the type of the rotation key.
+
+For `secp256k1` and NIST P-256 keys, those bytes are signed using ECDSA-SHA256, and the signature value is encoded as follows:
 
 1. The signature value is represented as a pair of integers `(r, s)`, as described in [RFC 4754](https://datatracker.ietf.org/doc/html/rfc4754#section-3)
 
@@ -86,6 +88,20 @@ The `sig` field is then populated with the encoded signature string.
 
 When verifying signatures, the above encoding requirements must be enforced strictly, with non-canonical encodings or "High-S" values rejected as invalid. Otherwise, it would be possible for the signature encoding to be modified (thus modifying the operation's CID) without invalidating the signature.
 
+For ML-DSA-44 and ML-DSA-65 keys, those bytes are signed using ML-DSA as specified in [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final), with these parameters:
+
+1. The "pure" ML-DSA variant is used (ML-DSA.Sign and ML-DSA.Verify, FIPS 204 section 5.2 and 5.3), not the pre-hash variant HashML-DSA. The DAG-CBOR bytes are the message, with no separate hashing step.
+
+2. The context string is empty.
+
+3. The signature value is the raw FIPS 204 signature: 2420 bytes for ML-DSA-44, and 3309 bytes for ML-DSA-65. A signature of any other length is invalid.
+
+4. Those bytes are encoded as a string using `base64url` encoding, under the same rules as for ECDSA signatures: no equals-padding, and trailing padding bits MUST be set to zero.
+
+Signers may use either the hedged (randomized) or the deterministic signing variant; verification is the same for both. ML-DSA has no equivalent of the "low-S" rule: it is strongly unforgeable, so a third party who sees a valid signature cannot produce a second valid signature for the same operation. Verifiers must still enforce the `base64url` encoding rules strictly.
+
+These rules apply equally to regular operations, tombstones and legacy `create` operations.
+
 For `prev` references, the SHA-256 of the previous operation's bytes are encoded as a "[CID](https://github.com/multiformats/cid)", with the following parameters:
 
 - CIDv1
@@ -93,11 +109,20 @@ For `prev` references, the SHA-256 of the previous operation's bytes are encoded
 - `dag-cbor` multibase type (code: 0x71)
 - `sha-256` multihash (code: 0x12)
 
-Rotation keys are serialized as strings using [did:key](https://w3c-ccg.github.io/did-key-spec/), and only `secp256k1` ("k256") and NIST P-256 ("p256") are currently supported.
+Rotation keys are serialized as strings using [did:key](https://w3c-ccg.github.io/did-key-spec/), and only `secp256k1` ("k256"), NIST P-256 ("p256"), ML-DSA-44 and ML-DSA-65 are currently supported.
+
+An ML-DSA `did:key` is `did:key:` followed by the `base58btc` multibase encoding (prefix: `z`) of the unsigned-varint [multicodec](https://github.com/multiformats/multicodec) code followed by the raw FIPS 204 public key:
+
+- ML-DSA-44: `mldsa-44-pub` (code: 0x1210, prefix bytes `0x90 0x24`), with a 1312-byte public key
+- ML-DSA-65: `mldsa-65-pub` (code: 0x1211, prefix bytes `0x91 0x24`), with a 1952-byte public key
+
+The varint must be minimally encoded.
+
+A key with either code and any other public key length is invalid. ML-DSA-87 (`mldsa-87-pub`) is not supported for rotation keys.
 
 The signing keys (`verificationMethods`) are also serialized using `did:key` in operations. When rendered in a DID document, signing keys are represented as objects, with the actual keys in multibase encoding, as required by the DID Core specification.
 
-Although `verificationMethods` signing keys can be of any key type (unlike rotation keys), they must still be syntactically valid. i.e. They must have a `did:key:` prefix, followed by a `base58btc` multibase string.
+Although `verificationMethods` signing keys can be of any key type (unlike rotation keys), they must still be syntactically valid. i.e. They must have a `did:key:` prefix, followed by a `base58btc` multibase string. Each `did:key` value, counted over the whole string including the `did:key:` prefix, may be at most 4096 characters: a 4096-character value is valid, and a 4097-character value is not. The limit fits post-quantum public keys such as ML-KEM-1024 (2153 characters) and ML-DSA-87 (3552 characters).
 
 The DID itself is derived from the hash of the first operation in the log, called the "genesis" operation. The signed operation is encoded in DAG-CBOR; the bytes are hashed with SHA-256; the hash bytes are `base32`-encoded (not hex encoded) as a string; and that string is truncated to 24 chars to yield the "identifier" segment of the DID.
 
@@ -433,6 +458,14 @@ A "DID PLC history explorer" web interface would make the public nature of the D
 It is conceivable that longer DID PLCs, with more of the SHA-256 characters, will be supported in the future. It is also conceivable that a different hash algorithm would be allowed. Any such changes would allow existing DIDs in their existing syntax to continue being used.
 
 ## Changelog
+
+### 2026-12-08 (v0.4.0)
+
+- Rotation keys may now be ML-DSA-44 or ML-DSA-65 (FIPS 204) keys, alongside `secp256k1` and NIST P-256. ML-DSA signatures use pure ML-DSA over the DAG-CBOR operation bytes, with an empty context string.
+
+- The maximum operation size is raised from 7500 to 14000 bytes of DAG-CBOR, to fit ML-DSA keys and signatures alongside post-quantum verification methods.
+
+- `verificationMethods` `did:key` values may now be up to 4096 characters long (the reference server previously allowed 256), so that post-quantum public keys such as ML-KEM-768 and ML-KEM-1024 encryption keys can be published. The limit of 10 entries is unchanged.
 
 ### 2026-11-23 (v0.3.1)
 
