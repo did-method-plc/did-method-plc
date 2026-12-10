@@ -6,3 +6,17 @@ allowBuilds:
   cbor-extract: true
   esbuild: false
   protobufjs: false
+
+overrides:
+  # TEMPORARY: @atproto/crypto comes from the opt-in ML-DSA branch
+  # (bluesky-social/atproto#6150). packages/lib and packages/server use its
+  # ML-DSA plugins directly.
+  # The PR head is fil-forge/atproto 3b65d2ce (branch hannahhoward/mldsa).
+  # A git install of that commit has no dist/ (not committed, no prepare
+  # script), so the pin is 02310888 on branch hannahhoward/mldsa-dist: the PR
+  # head plus one commit that adds only packages/crypto/dist. New PR commits
+  # get new dist commits on top of that branch; never force-push it, or this
+  # pin becomes unreachable. Every @atproto/* package resolves this one copy.
+  # Replace with the published release once #6150 ships, here, in
+  # packages/lib and packages/server, and in both .changeset/mldsa-* files.
+  '@atproto/crypto': 'github:fil-forge/atproto#02310888972ef7b87d5d0bb125a0a34e1e326d03&path:packages/crypto'

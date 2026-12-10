@@ -7,7 +7,7 @@ import {
   parseDidKey,
 } from '@atproto/crypto'
 
-const MAX_OP_BYTES = 4000
+const MAX_OP_BYTES = 14000
 const MAX_AKA_ENTRIES = 10
 const MAX_AKA_LENGTH = 258 // max handle length (253) plus at:// prefix (5)
 const MAX_ROTATION_ENTRIES = 10
@@ -16,7 +16,9 @@ const MAX_SERVICE_TYPE_LENGTH = 256
 const MAX_SERVICE_ENDPOINT_LENGTH = 512
 const MAX_VERIFICATION_METHOD_ENTRIES = 10
 const MAX_ID_LENGTH = 32
-const MAX_DID_KEY_LENGTH = 256 // k256 = 57, BLS12-381 = 143
+// k256 = 57, ML-KEM-768 = 1629, ML-KEM-1024 = 2153, ML-DSA-65 = 2678,
+// ML-DSA-87 = 3552
+const MAX_DID_KEY_LENGTH = 4096
 
 export function assertValidIncomingOp(
   op: unknown,
@@ -74,7 +76,7 @@ export function assertValidIncomingOp(
   }
   for (const key of op.rotationKeys) {
     try {
-      parseDidKey(key)
+      parseDidKey(key, { plugins: plc.ROTATION_KEY_PLUGINS })
     } catch (err) {
       throw new ServerError(
         400,
@@ -141,7 +143,9 @@ export function assertValidIncomingOp(
       // perform only minimal did:key syntax checking, with no restrictions on
       // key types
       const multikey = extractMultikey(key) // enforces did:key: prefix
-      extractPrefixedBytes(multikey) // enforces base58-btc encoding
+      // enforces base58-btc encoding; @atproto/crypto caps the length at 128
+      // characters by default, and the key length is already checked above
+      extractPrefixedBytes(multikey, MAX_DID_KEY_LENGTH)
     } catch (err) {
       throw new ServerError(
         400,

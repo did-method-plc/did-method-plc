@@ -119,7 +119,7 @@ describe('PLC application metrics', () => {
         { ...update, verificationMethods: { atproto: 'did:key:invalid' } },
         'invalid_verification_method',
       ],
-      [{ ...update, alsoKnownAs: ['x'.repeat(5000)] }, 'operation_too_large'],
+      [{ ...update, alsoKnownAs: ['x'.repeat(15000)] }, 'operation_too_large'],
       [
         await plc.updateHandleOp(
           op,

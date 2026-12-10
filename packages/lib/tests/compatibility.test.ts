@@ -159,5 +159,21 @@ describe('compatibility', () => {
     await expect(
       validateLogForPath('log_invalid_update_tombstoned.json'),
     ).rejects.toThrowError('Operations not correctly ordered')
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa_sig.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa87_key.json'),
+    ).rejects.toThrowError('Unsupported key type')
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa_sig_hint.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
+
+    await expect(
+      validateLogForPath('log_invalid_mldsa_sig_trailing.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
   })
 })
