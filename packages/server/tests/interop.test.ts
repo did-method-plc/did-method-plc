@@ -1,13 +1,15 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import * as plc from '@did-plc/lib'
-import { CloseFn, runTestServer } from './_util'
-import { Database } from '../src'
+import type { CloseFn } from './_util.js'
+import { runTestServer } from './_util.js'
+import type { PgDatabase } from '../src/index.js'
 import { PlcClientError } from '@did-plc/lib'
 import * as fs from 'fs/promises'
 import * as path from 'path'
 
 describe('interop', () => {
   let close: CloseFn
-  let db: Database
+  let db: PgDatabase
   let client: plc.Client
 
   const INTEROP_TESTS_DIR = path.join(
@@ -113,5 +115,21 @@ describe('interop', () => {
     await expect(
       replayTestCase('log_invalid_update_tombstoned.json'),
     ).rejects.toThrowError('Operations not correctly ordered')
+
+    await expect(
+      replayTestCase('log_invalid_mldsa_sig.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
+
+    await expect(
+      replayTestCase('log_invalid_mldsa87_key.json'),
+    ).rejects.toThrowError('Unsupported key type')
+
+    await expect(
+      replayTestCase('log_invalid_mldsa_sig_hint.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
+
+    await expect(
+      replayTestCase('log_invalid_mldsa_sig_trailing.json'),
+    ).rejects.toThrowError(/Invalid signature on op/)
   })
 })

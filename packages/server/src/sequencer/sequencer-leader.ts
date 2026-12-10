@@ -1,9 +1,10 @@
-import { Leader } from '../db/leader'
-import Database from '../db'
+import { Leader } from '../db/leader.js'
+import type PgDatabase from '../db/index.js'
 import { sql } from 'kysely'
-import { PLC_SEQ_SEQUENCE } from '../db/types'
-import { leaderLogger as log } from '../logger'
+import { PLC_SEQ_SEQUENCE } from '../db/types.js'
+import { leaderLogger as log } from '../logger.js'
 import { wait, jitter } from '@atproto/common'
+import { sequencerSequence } from '../metrics.js'
 
 const SEQUENCER_LEADER_ID = 1100
 
@@ -16,7 +17,10 @@ export class SequencerLeader {
   destroyed = false
   pollIntervalMs: number
 
-  constructor(public db: Database, opts: SequencerLeaderOptions = {}) {
+  constructor(
+    public db: PgDatabase,
+    opts: SequencerLeaderOptions = {},
+  ) {
     this.leader = new Leader(SEQUENCER_LEADER_ID, db)
     this.pollIntervalMs = opts.pollIntervalMs ?? 50
   }
@@ -88,7 +92,11 @@ export class SequencerLeader {
       .orderBy('seq', 'desc')
       .limit(1)
       .executeTakeFirst()
-    return res?.seq ?? 0
+    const seq = res?.seq ?? 0
+    if (this.isLeader && !this.destroyed) {
+      sequencerSequence.record(seq)
+    }
+    return seq
   }
 
   destroy(): void {

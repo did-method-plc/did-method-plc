@@ -1,7 +1,8 @@
 {
   "name": "plc-service",
   "private": true,
+  "type": "module",
   "dependencies": {
-    "dd-trace": "^3.8.0"
+    "@did-plc/server": "workspace:^"
   }
 }

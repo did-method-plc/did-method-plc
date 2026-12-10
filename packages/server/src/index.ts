@@ -1,28 +1,25 @@
-// catch errors that get thrown in async route handlers
-// this is a relatively non-invasive change to express
-// they get handled in the error.handler middleware
-// leave at top of file before importing Routes
-import 'express-async-errors'
-import './types'
+import './types.js'
 
+import compression from 'compression'
 import express from 'express'
 import cors from 'cors'
 import http from 'http'
 import events from 'events'
-import * as error from './error'
-import createRouter from './routes'
-import { loggerMiddleware } from './logger'
-import AppContext from './context'
-import { createHttpTerminator, HttpTerminator } from 'http-terminator'
-import { PlcDatabase } from './db/types'
+import * as error from './error.js'
+import createRouter from './routes.js'
+import { loggerMiddleware } from './logger.js'
+import AppContext from './context.js'
+import type { HttpTerminator } from 'http-terminator'
+import { createHttpTerminator } from 'http-terminator'
+import type { PlcDatabase } from './db/types.js'
 import { Socket } from 'net'
-import Database from './db'
-import { Sequencer, SequencerOptions } from './sequencer'
+import type { SequencerOptions } from './sequencer/index.js'
+import { Sequencer } from './sequencer/index.js'
 
-export * from './db'
-export * from './context'
-export * from './sequencer'
-export * from './logger'
+export * from './db/index.js'
+export * from './context.js'
+export * from './sequencer/index.js'
+export * from './logger.js'
 
 export class PlcServer {
   public ctx: AppContext
@@ -43,13 +40,17 @@ export class PlcServer {
     sequencer?: SequencerOptions
   }): PlcServer {
     const app = express()
-    app.use(express.json({ limit: '100kb' }))
     app.use(cors())
+    app.use(compression())
 
     app.use(loggerMiddleware)
+    // Must come after loggerMiddleware: the body parser rejects malformed and
+    // oversized bodies by handing the error straight to error.handler, which
+    // needs req.log to already be attached.
+    app.use(express.json({ limit: '100kb' }))
 
     // Initialize sequencer
-    const sequencer = new Sequencer(opts.db as Database, opts.sequencer)
+    const sequencer = new Sequencer(opts.db, opts.sequencer)
 
     const ctx = new AppContext({
       db: opts.db,

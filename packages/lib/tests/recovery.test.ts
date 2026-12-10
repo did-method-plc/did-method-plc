@@ -1,17 +1,19 @@
+import { beforeAll, describe, expect, it } from 'vitest'
 import { cidForCbor, DAY, HOUR } from '@atproto/common'
-import { P256Keypair, Keypair, Secp256k1Keypair } from '@atproto/crypto'
-import { CID } from 'multiformats/cid'
-import { InvalidSignatureError, LateRecoveryError } from '../src'
-import * as data from '../src/data'
-import * as operations from '../src/operations'
-import * as t from '../src/types'
+import type { Keypair } from '@atproto/crypto'
+import { P256Keypair, Secp256k1Keypair } from '@atproto/crypto'
+import type { CID } from 'multiformats/cid'
+import { InvalidSignatureError, LateRecoveryError } from '../src/index.js'
+import * as data from '../src/data.js'
+import * as operations from '../src/operations.js'
+import type * as t from '../src/types.js'
 
 describe('plc recovery', () => {
   let signingKey: Secp256k1Keypair
   let rotationKey1: Secp256k1Keypair
   let rotationKey2: P256Keypair
   let rotationKey3: P256Keypair
-  let did: string
+  let did!: string
   const handle = 'alice.example.com'
   const atpPds = 'https://example.com'
 
@@ -168,7 +170,10 @@ describe('plc recovery', () => {
         operation: tombstone,
         cid,
         nullified: false,
-        createdAt: new Date(),
+        // Must be strictly before the proposed op's timestamp: assureValidNextOp
+        // requires timestamps to increase. Dating it with `new Date()` puts it
+        // in the same millisecond whenever signing below is fast enough.
+        createdAt: new Date(Date.now() - HOUR),
       },
     ]
     const rotateBack = await signOpForKeys(

@@ -1,9 +1,8 @@
-
 @did-plc/lib - DID PLC Typescript Client Library
 ================================================
 
 [![NPM](https://img.shields.io/npm/v/@did-plc/lib)](https://www.npmjs.com/package/@did-plc/lib)
-[![Github CI Status](https://github.com/did-method-plc/did-method-plc/actions/workflows/repo.yaml/badge.svg)](https://github.com/did-method-plc/did-method-plc/actions/workflows/repo.yaml)
+[![Github CI Status](https://github.com/did-method-plc/did-method-plc/actions/workflows/build-test-verify.yaml/badge.svg)](https://github.com/did-method-plc/did-method-plc/actions/workflows/build-test-verify.yaml)
 
 This library provides both a simple client for the PLC directory, and an implementation of the PLC method itself (using a cryptographically signed operation log).
 
@@ -38,13 +37,28 @@ let signingKey = await Secp256k1Keypair.create()
 let rotationKey = await Secp256k1Keypair.create()
 
 did = await client.createDid({
-    signingKey: signingKey.did(),
-    handle: 'handle.example.com',
-    pds: 'https://pds.example.com',
-    rotationKeys: [rotationKey.did()],
-    signer: rotationKey,
+  signingKey: signingKey.did(),
+  handle: 'handle.example.com',
+  pds: 'https://pds.example.com',
+  rotationKeys: [rotationKey.did()],
+  signer: rotationKey,
 })
 ```
+
+Custom fetch:
+
+```typescript
+// any fetch implementation, e.g. one that adds timeouts or tracing
+client = new plc.Client('https://plc.directory', { fetch: myFetch })
+```
+
+If no `fetch` is given, the global `fetch` is used.
+
+### Errors
+
+- A non-2xx response rejects with `PlcClientError`, which has `status`, `headers`, and `data`. A 409 is a `PlcConflictError`; a 412 is a `PlcPrevMismatchError`.
+- Network failures reject with the error from `fetch` itself (usually a `TypeError`).
+- Calls made with `{ signal }` reject with the signal's reason when aborted.
 
 ## License
 
