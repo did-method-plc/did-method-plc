@@ -18,7 +18,7 @@ In 2026 the [PLC Organization](https://plcred.org) was founded to be a neutral s
 
 ## How it works
 
-See the [specification](website/spec/v0.1/did-plc.md#how-it-works).
+See the [specification](https://github.com/did-method-plc/plc-spec).
 
 ## License
 
